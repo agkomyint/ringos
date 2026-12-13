@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["kernel", "xtask", "vm", "compiler"]
+members = ["kernel", "xtask", "vm", "compiler", "web"]
 default-members = ["xtask"]
 
 [profile.release]

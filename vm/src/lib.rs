@@ -127,6 +127,11 @@ pub trait Host {
     fn height(&mut self) -> i64;
     /// Called every ~65k instructions so a runaway game can still be stopped.
     fn should_quit(&mut self) -> bool;
+    /// A host that cannot wait inside `frame()` (a web page) says so: `run` and `resume` then return
+    /// `Exit::Frame` after each frame, and `resume` carries on from there.
+    fn yields(&self) -> bool {
+        false
+    }
     /// `mouth` output.
     fn print(&mut self, s: &str);
     /// Sound and storage are optional: a host without them just ignores the calls.
@@ -387,6 +392,8 @@ impl VmError {
 pub enum Exit {
     Done,
     Quit,
+    /// A frame was shown and the host `yields`: call `resume` for the next one.
+    Frame,
 }
 
 /// THE LIMITS. A Ring game is a few KiB of bytecode plus at most 16 KiB of working memory,
@@ -573,11 +580,20 @@ impl<'p> Vm<'p> {
     }
 
     pub fn run(&mut self, host: &mut dyn Host) -> Result<Exit, VmError> {
-        // enter main
+        self.start();
+        self.resume(host)
+    }
+
+    /// Enter `main`, without running anything yet.
+    pub fn start(&mut self) {
         let main = &self.prog.funcs[self.prog.main as usize];
         self.stack.resize(main.nvars as usize, 0);
         self.frames.push(Frame { ret_pc: usize::MAX, base: 0 });
         self.pc = main.entry as usize;
+    }
+
+    /// Run from where the program stopped: after `start`, or after an `Exit::Frame`.
+    pub fn resume(&mut self, host: &mut dyn Host) -> Result<Exit, VmError> {
         let mut budget: u32 = 0;
 
         loop {
@@ -775,6 +791,10 @@ impl<'p> Vm<'p> {
                     match r {
                         Some(v) => self.stack.push(v),
                         None => return Ok(Exit::Quit),
+                    }
+                    // `frame` is intrinsic 6
+                    if id == 6 && host.yields() {
+                        return Ok(Exit::Frame);
                     }
                 }
                 op::TEXTLIT => {
